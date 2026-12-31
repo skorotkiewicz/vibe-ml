@@ -43,6 +43,8 @@ HTML = """<!DOCTYPE html>
     button { padding: 0.75rem 1.5rem; background: #222; border: 1px solid #333; border-radius: 6px; color: #e0e0e0; font-family: inherit; font-size: 1rem; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
     button:hover { background: #2a2a2a; border-color: #444; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .action-btn { padding: 0.5rem 1rem; font-size: 0.85rem; background: #1a1a1a; }
+    .action-btn:hover { background: #333; }
     .output { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 1.5rem; min-height: 120px; white-space: pre-wrap; word-wrap: break-word; }
     .output.empty { color: #555; font-style: italic; }
     .input-echo { color: #666; font-size: 0.85rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid #222; white-space: pre-wrap; }
@@ -66,7 +68,6 @@ HTML = """<!DOCTYPE html>
     <button id="send">generate</button>
   </div>
 
-  <div id="mood" class="mood-badge" style="display:none;"></div>
   <div id="output" class="output empty">&mdash; waiting for input &mdash;</div>
 
   <p class="footer">vibe-ml &middot; <a href="/v1/models" style="color:#666;">/v1/models</a> &middot; <a href="/health" style="color:#666;">/health</a></p>
@@ -74,12 +75,47 @@ HTML = """<!DOCTYPE html>
   <script>
     const input = document.getElementById('input');
     const output = document.getElementById('output');
-    const moodEl = document.getElementById('mood');
     const sendBtn = document.getElementById('send');
     const tempSlider = document.getElementById('temp');
     const tempVal = document.getElementById('tempVal');
 
     tempSlider.oninput = () => tempVal.textContent = tempSlider.value;
+
+    let lastGeneration = null;
+
+    function speak(text) {
+      if ('speechSynthesis' in window) {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = 0.95;
+        utter.pitch = 1.0;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    function stopSpeak() {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    }
+
+    async function sendFeedback(liked) {
+      if (!lastGeneration) return;
+      try {
+        await fetch('/v1/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mash: lastGeneration.mash,
+            text: lastGeneration.text,
+            mood: lastGeneration.mood,
+            liked: liked
+          })
+        });
+        const btn = document.getElementById(liked ? 'likeBtn' : 'dislikeBtn');
+        if (btn) btn.style.opacity = '0.5';
+      } catch (e) {}
+    }
 
     async function generate() {
       const text = input.value.trim();
@@ -91,54 +127,55 @@ HTML = """<!DOCTYPE html>
       const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
       output.innerHTML = '<div class="input-echo">' + escaped + '</div><div class="response"></div>';
       const responseEl = output.querySelector('.response');
-      moodEl.style.display = 'none';
 
       try {
-        const res = await fetch('/v1/chat/completions', {
+        const res = await fetch('/v1/vibe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             model: 'vibe-lora',
             messages: [{ role: 'user', content: text }],
             temperature: parseFloat(tempSlider.value),
-            stream: true
+            max_tokens: 512
           })
         });
 
         if (!res.ok) throw new Error(await res.text());
 
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-        let receivedAny = false;
+        const data = await res.json();
+        lastGeneration = { mash: text, text: data.text, mood: data.mood };
 
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\\n');
-          buffer = lines.pop() || '';
+        // Show mood badge
+        responseEl.insertAdjacentHTML('beforebegin',
+          '<span class="mood-badge" style="display:inline-block;">' + data.mood + '</span>');
 
-          for (const line of lines) {
-            if (line.startsWith('data: ')) {
-              const data = line.slice(6).trim();
-              if (data === '[DONE]') continue;
-              try {
-                const chunk = JSON.parse(data);
-                const token = chunk.choices?.[0]?.delta?.content;
-                if (token) {
-                  receivedAny = true;
-                  responseEl.textContent += token;
-                  output.scrollTop = output.scrollHeight;
-                }
-              } catch (e) {}
-            }
+        // Typewriter effect for response
+        let i = 0;
+        const fullText = data.text;
+        function typeNext() {
+          if (i < fullText.length) {
+            responseEl.textContent += fullText[i++];
+            output.scrollTop = output.scrollHeight;
+            setTimeout(typeNext, 12);
+          } else {
+            // Add action buttons after generation
+            responseEl.insertAdjacentHTML('afterend', `
+              <div class="actions" style="margin-top:1rem; display:flex; gap:0.5rem; flex-wrap:wrap;">
+                <button id="likeBtn" class="action-btn" title="Like & save for training">👍 Like</button>
+                <button id="dislikeBtn" class="action-btn" title="Dislike & save for training">👎 Dislike</button>
+                <button id="speakBtn" class="action-btn" title="Speak">🔊 Speak</button>
+                <button id="stopBtn" class="action-btn" title="Stop speaking">⏹ Stop</button>
+                <button id="remixBtn" class="action-btn" title="Use as new input">🔁 Remix</button>
+              </div>`);
+            document.getElementById('likeBtn').onclick = () => sendFeedback(true);
+            document.getElementById('dislikeBtn').onclick = () => sendFeedback(false);
+            document.getElementById('speakBtn').onclick = () => speak(fullText);
+            document.getElementById('stopBtn').onclick = stopSpeak;
+            document.getElementById('remixBtn').onclick = () => { input.value = fullText; generate(); };
           }
         }
-        if (!receivedAny) {
-          responseEl.textContent = '(no tokens received)';
-          output.classList.add('empty');
-        }
+        typeNext();
+
       } catch (err) {
         responseEl.textContent = 'error: ' + err.message;
         output.classList.add('empty');
@@ -368,26 +405,6 @@ async def chat_completions(req: ChatCompletionRequest):
     )
 
 
-@app.get("/v1/models")
-async def list_models():
-    return {
-        "object": "list",
-        "data": [
-            {
-                "id": "vibe-lora",
-                "object": "model",
-                "created": 0,
-                "owned_by": "user",
-            }
-        ],
-    }
-
-
-@app.get("/health")
-async def health():
-    return {"status": "ok", "model_loaded": model is not None}
-
-
 @app.post("/v1/vibe")
 async def vibe(req: ChatCompletionRequest):
     """Simple vibe endpoint: returns mood, text, tokens."""
@@ -461,6 +478,26 @@ async def feedback(data: dict):
         }, ensure_ascii=False) + "\n")
 
     return {"status": "saved", "file": str(fname)}
+
+
+@app.get("/v1/models")
+async def list_models():
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": "vibe-lora",
+                "object": "model",
+                "created": 0,
+                "owned_by": "user",
+            }
+        ],
+    }
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "model_loaded": model is not None}
 
 
 def main():
