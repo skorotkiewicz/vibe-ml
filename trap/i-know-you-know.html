@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>I know that you know</title>
+<style>
+body{margin:0;overflow:hidden;background:#1d3348;color:#f3ead7;font:16px/1.45 Georgia,serif}
+canvas{display:block}
+#top,#panel{position:fixed;left:0;right:0;text-align:center;padding:10px}
+#top{top:0}#panel{bottom:0;background:#132435e6}
+h1{margin:0;font-size:22px;font-weight:normal}
+#msg{min-height:46px;max-width:620px;margin:0 auto 8px}
+button{font:inherit;margin:3px;padding:8px 14px;border:1px solid #d9b25f;background:none;color:inherit;cursor:pointer}
+button:hover,button:focus-visible{background:#d9b25f;color:#132435}
+button:disabled{opacity:.35;cursor:default;background:none;color:inherit}
+</style>
+</head>
+<body>
+<div id="top"><h1>I know that you know</h1><div id="stats"></div></div>
+<div id="panel">
+  <div id="msg" aria-live="polite"></div>
+  <button id="b0">1. Left gate</button><button id="b1">2. Right gate</button>
+  <button id="coin">3. Let the coin decide</button><button id="scout">4. Send a scout</button>
+  <button id="walk">5. Walk away</button><button id="again" hidden>Play again</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(50,1,.1,100);
+const ren=new THREE.WebGLRenderer({antialias:true});
+ren.setClearColor(0x1d3348);document.body.prepend(ren.domElement);
+function resize(){
+  ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;
+  const d=Math.max(1,1.2/cam.aspect);
+  cam.position.set(0,6*d,11*d);cam.lookAt(0,0,0);cam.updateProjectionMatrix();
+}
+addEventListener('resize',resize);resize();
+scene.add(new THREE.HemisphereLight(0xfff1d0,0x203040,.9));
+const sun=new THREE.DirectionalLight(0xffffff,.6);sun.position.set(4,8,5);scene.add(sun);
+function mesh(geo,color,x,y,z,parent=scene){
+  const m=new THREE.Mesh(geo,new THREE.MeshLambertMaterial({color}));
+  m.position.set(x,y,z);parent.add(m);return m;
+}
+const box=(w,h,d)=>new THREE.BoxGeometry(w,h,d);
+mesh(box(16,.4,12),0x8a7b64,0,-.25,0);
+const gates=[-3,3].map(x=>{
+  [-1.4,1.4].forEach(o=>mesh(box(.6,3,.8),0xa83b2d,x+o,1.5,-2));
+  mesh(box(4,.5,1.2),0x2f5d50,x,3.25,-2);
+  const hole=mesh(box(2.2,.05,2.2),0x05080c,x,-.02,0);
+  const lid=mesh(box(2.2,.08,2.2),0x9d8d72,x,0,0);
+  const coins=[0,1,2].map(i=>mesh(new THREE.CylinderGeometry(.35,.35,.16,20),0xf0c24b,x,.15+i*.18,-2));
+  return{x,hole,lid,coins};
+});
+const hero=new THREE.Group();scene.add(hero);
+mesh(new THREE.CylinderGeometry(.25,.5,1.1,16),0xf3ead7,0,.55,0,hero);
+mesh(new THREE.SphereGeometry(.32,16,12),0xe0b08a,0,1.4,0,hero);
+
+let round,lives,gold,scouts,rich,trap,history,busy,anim,known;
+// A guesses how likely you are to take the richer gate, from what you did after similar moves
+function predictRich(){
+  const last=history[history.length-1];
+  let yes=1,all=2;
+  history.forEach((h,i)=>{
+    const w=i&&history[i-1]===last?3:1;
+    if(i>history.length-7){all+=w;if(h)yes+=w;}
+  });
+  return yes/all;
+}
+function newRound(){
+  busy=false;known=false;anim=null;round++;
+  rich=Math.random()<.5?0:1;
+  // A commits before you choose. 5/12 is the break-even point for these payoffs.
+  const p=predictRich()+(Math.random()-.5)*.15;
+  trap=p>5/12?rich:1-rich;
+  hero.position.set(0,0,3);
+  gates.forEach((g,i)=>{g.lid.visible=true;g.coins.forEach((c,n)=>c.visible=i===rich||n===0);});
+  ui(`Round ${round} of 10. The ${rich?'right':'left'} gate holds 3 gold, the other 1. A has already set the trap.`);
+}
+function ui(text){
+  if(text)$('msg').textContent=text;
+  $('stats').textContent=`Gold ${gold}, lives ${lives}, scouts ${scouts}`;
+  ['b0','b1','coin','walk'].forEach(id=>$(id).disabled=busy);
+  $('scout').disabled=busy||known||!scouts;
+}
+function go(i,how=''){
+  if(busy)return;busy=true;
+  history.push(i===rich);
+  ui(how+'You step toward the gate…');
+  anim={i,t:0};
+}
+function land(i){
+  if(i===trap){lives--;ui('The floor gives way. A read you correctly.');}
+  else{const g=i===rich?3:1;gold+=g;ui(`Safe. You take ${g} gold while A’s trap waits under the other gate.`);}
+  setTimeout(end,1600);
+}
+function end(){
+  if(lives&&round<10)return newRound();
+  ui(lives?`You survived with ${gold} gold. ${gold>=14?'A has no idea what you are thinking.':'Try being harder to read.'}`:`A caught you three times. You leave with ${gold} gold.`);
+  $('again').hidden=false;
+}
+function start(){round=0;lives=3;gold=0;scouts=2;history=[];$('again').hidden=true;newRound();}
+$('b0').onclick=()=>go(0);$('b1').onclick=()=>go(1);
+$('coin').onclick=()=>{
+  const i=Math.random()<5/12?rich:1-rich;
+  go(i,`The coin says ${i?'right':'left'}. `);
+};
+$('scout').onclick=()=>{
+  scouts--;known=true;gates[trap].lid.visible=false;
+  ui(`Your scout found the trap under the ${trap?'right':'left'} gate.`);
+};
+$('walk').onclick=()=>{busy=true;ui('You walk away. Nothing gained, nothing lost.');setTimeout(end,1200);};
+$('again').onclick=start;
+addEventListener('keydown',e=>{
+  const id=['b0','b1','coin','scout','walk'][e.key-1];
+  if(id)$(id).click();
+});
+let prev=0;
+ren.setAnimationLoop(now=>{
+  const dt=Math.min((now-prev)/1000,.05);prev=now;
+  gates.forEach(g=>g.coins.forEach(c=>c.rotation.y+=dt));
+  if(anim){
+    const g=gates[anim.i];anim.t+=dt;
+    const k=Math.min(anim.t,1);
+    hero.position.set(g.x*k,Math.abs(Math.sin(k*12))*.15,3*(1-k));
+    if(k===1&&anim.i===trap){g.lid.visible=false;hero.position.y=-(anim.t-1)*5;}
+    if(k===1&&!anim.done){anim.done=true;land(anim.i);}
+  }
+  ren.render(scene,cam);
+});
+start();
+</script>
+</body>
+</html>
