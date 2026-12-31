@@ -1,4 +1,4 @@
-pip install -U torch transformers peft trl datasets accelerate
+pip install -U torch transformers peft trl datasets accelerate --extra-index-url https://download.pytorch.org/whl/cpu
 
 python vibe_data.py build --examples 4000
 python finetune_vibe.py --model Qwen/Qwen3.5-0.8B --out vibe-lora

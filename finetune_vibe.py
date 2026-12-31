@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """finetune_vibe.py - LoRA fine-tune a small Qwen model to decode vibe typing.
 
-Version-agnostic by design: trainer/config keywords are filtered through
-inspect.signature, alias names are probed, LoRA targets are discovered from
-the model itself, and it falls back to transformers.Trainer if trl is absent.
+float16 mixed precision on GPU, float32 on CPU. Version-agnostic by design:
+trainer/config keywords are filtered through inspect.signature, alias names
+are probed, LoRA targets are discovered from the model itself, and it falls
+back to transformers.Trainer if trl is absent.
 
   python finetune_vibe.py --model Qwen/Qwen3.5-0.8B --data vibe_train.jsonl --out vibe-lora
 """
@@ -84,11 +85,10 @@ def main(argv=None):
     from transformers import AutoTokenizer
 
     cuda = torch.cuda.is_available()
-    dtype = torch.float32
-    if cuda:
-        dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-    # fp16 autocast is most stable from fp32 master weights; bf16 loads natively
-    load_dtype = torch.float32 if dtype == torch.float16 else dtype
+    # float16 on every GPU, including T4 / pre-Ampere cards with no bf16 support
+    dtype = torch.float16 if cuda else torch.float32
+    # fp32 master weights + fp16 autocast + GradScaler is the stable fp16 recipe
+    load_dtype = torch.float32
     print(f"device: {'cuda' if cuda else 'cpu'} | compute: {dtype} | weights: {load_dtype}")
 
     tok = AutoTokenizer.from_pretrained(args.model, trust_remote_code=True)
@@ -121,7 +121,7 @@ def main(argv=None):
         per_device_train_batch_size=args.batch, gradient_accumulation_steps=args.accum,
         learning_rate=args.lr, lr_scheduler_type="cosine", warmup_ratio=0.03,
         logging_steps=10, save_strategy="no", report_to=[], seed=args.seed,
-        bf16=dtype == torch.bfloat16, fp16=dtype == torch.float16,
+        fp16=dtype == torch.float16, bf16=False,
         gradient_checkpointing=args.grad_ckpt,
         gradient_checkpointing_kwargs={"use_reentrant": False},
     )
