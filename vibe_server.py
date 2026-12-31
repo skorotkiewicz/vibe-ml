@@ -66,10 +66,22 @@ class ChatCompletionResponse(BaseModel):
     usage: dict = Field(default_factory=dict)
 
 
-def load_model(model_id: str, adapter_path: str):
+def load_model(model_id: str, adapter_path: str, device_arg: str = "auto"):
     global model, tokenizer, device, dtype, system_prompt
 
-    cuda = torch.cuda.is_available()
+    if device_arg == "auto":
+        cuda = torch.cuda.is_available()
+    elif device_arg == "cuda":
+        if not torch.cuda.is_available():
+            print("CUDA requested but not available, falling back to CPU")
+            cuda = False
+        else:
+            cuda = True
+    elif device_arg == "cpu":
+        cuda = False
+    else:
+        raise ValueError(f"Invalid device: {device_arg}. Use auto, cpu, or cuda")
+
     device = "cuda" if cuda else "cpu"
     dtype = torch.float16 if cuda else torch.float32
 
@@ -236,11 +248,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", default="Qwen/Qwen3.5-0.8B", help="Base model path or HF ID")
     ap.add_argument("--adapter", default="vibe-lora", help="LoRA adapter path")
+    ap.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"], help="Device to run on")
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
 
-    load_model(args.model, args.adapter)
+    load_model(args.model, args.adapter, args.device)
 
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
