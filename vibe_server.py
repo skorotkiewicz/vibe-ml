@@ -309,7 +309,7 @@ async def chat_completions(req: ChatCompletionRequest):
             streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True)
             gen_kwargs["streamer"] = streamer
 
-            thread = Thread(target=model.generate, kwargs=dict(inputs=inputs, **gen_kwargs))
+            thread = Thread(target=model.generate, kwargs=dict(**inputs, **gen_kwargs))
             thread.start()
 
             for token in streamer:
