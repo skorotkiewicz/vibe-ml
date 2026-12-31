@@ -6,9 +6,9 @@ Interactive web demos - self-contained HTML files using Three.js.
 
 | File | Description |
 |------|-------------|
-| `i-know-you-know.html` | Decision game: choose gates, flip a coin, send a scout, or walk away. Tracks stats across plays. |
-| `trolley-trap-neural.html` | Trolley problem variant with ml5.js neural net that learns your choices. |
-| `trolley-trap-roguelike.html` | Roguelike version: procedural tracks, permadeath, score tracking. |
+| [`i-know-you-know.html`](i-know-you-know.html) | Decision game: choose gates, flip a coin, send a scout, or walk away. Tracks stats across plays. |
+| [`trolley-trap-neural.html`](trolley-trap-neural.html) | Trolley problem variant with ml5.js neural net that learns your choices. |
+| [`trolley-trap-roguelike.html`](trolley-trap-roguelike.html) | Roguelike version: procedural tracks, permadeath, score tracking. |
 
 ## Run
 
