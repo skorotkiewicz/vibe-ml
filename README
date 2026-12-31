@@ -3,5 +3,7 @@ pip install -U torch transformers peft trl datasets accelerate --extra-index-url
 python vibe_data.py build --examples 4000
 python finetune_vibe.py --model Qwen/Qwen3.5-0.8B --out vibe-lora
 python vibe_write.py --adapter vibe-lora
+python vibe_write.py --model qwen35-08b/ --adapter vibe-lora
+
 
 python make_colab.py   # then upload vibe_finetune_colab.ipynb to Colab
