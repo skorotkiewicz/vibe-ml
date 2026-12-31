@@ -45,6 +45,8 @@ HTML = """<!DOCTYPE html>
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     .output { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 1.5rem; min-height: 120px; white-space: pre-wrap; word-wrap: break-word; }
     .output.empty { color: #555; font-style: italic; }
+    .input-echo { color: #666; font-size: 0.85rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid #222; white-space: pre-wrap; }
+    .response { color: #e0e0e0; white-space: pre-wrap; word-wrap: break-word; }
     .mood-badge { display: inline-block; padding: 0.2rem 0.6rem; background: #222; border: 1px solid #333; border-radius: 999px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 1rem; }
     .streaming .output { border-color: #444; }
     .footer { margin-top: 2rem; text-align: center; color: #444; font-size: 0.8rem; }
@@ -86,7 +88,9 @@ HTML = """<!DOCTYPE html>
       sendBtn.disabled = true;
       sendBtn.textContent = 'generating...';
       output.classList.remove('empty');
-      output.textContent = '';
+      const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      output.innerHTML = '<div class="input-echo">' + escaped + '</div><div class="response"></div>';
+      const responseEl = output.querySelector('.response');
       moodEl.style.display = 'none';
 
       try {
@@ -124,7 +128,7 @@ HTML = """<!DOCTYPE html>
                 const token = chunk.choices?.[0]?.delta?.content;
                 if (token) {
                   receivedAny = true;
-                  output.textContent += token;
+                  responseEl.textContent += token;
                   output.scrollTop = output.scrollHeight;
                 }
               } catch (e) {}
@@ -132,11 +136,11 @@ HTML = """<!DOCTYPE html>
           }
         }
         if (!receivedAny) {
-          output.textContent = '(no tokens received)';
+          responseEl.textContent = '(no tokens received)';
           output.classList.add('empty');
         }
       } catch (err) {
-        output.textContent = 'error: ' + err.message;
+        responseEl.textContent = 'error: ' + err.message;
         output.classList.add('empty');
       } finally {
         sendBtn.disabled = false;
