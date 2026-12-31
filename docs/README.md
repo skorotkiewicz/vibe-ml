@@ -1,5 +1,7 @@
 # The Trolley Trap Trilogy
 
+[![GitHub](https://img.shields.io/badge/GitHub-skorotkiewicz/vibe--ml-181717?style=flat-square&logo=github)](https://github.com/skorotkiewicz/vibe-ml)
+
 Three interactive web games exploring **recursive decision-making**, **moral dilemmas**, and **AI that learns how you think**.
 
 Each game is a self-contained HTML file - open in any browser, no install, no server. Built with Three.js (r128) for 3D rendering, and ml5.js for on-device neural nets.
