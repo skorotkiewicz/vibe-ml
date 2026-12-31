@@ -82,14 +82,27 @@ HTML = """<!DOCTYPE html>
     tempSlider.oninput = () => tempVal.textContent = tempSlider.value;
 
     let lastGeneration = null;
+    let isSpeaking = false;
+
+    function setSpeaking(state) {
+      isSpeaking = state;
+      const btn = document.getElementById('speakBtn');
+      if (btn) {
+        btn.textContent = state ? 'Stop' : 'Speak';
+        btn.title = state ? 'Stop speaking' : 'Speak';
+      }
+    }
 
     function speak(text) {
       if ('speechSynthesis' in window) {
         const utter = new SpeechSynthesisUtterance(text);
         utter.rate = 0.95;
         utter.pitch = 1.0;
+        utter.onend = () => setSpeaking(false);
+        utter.onerror = () => setSpeaking(false);
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utter);
+        setSpeaking(true);
       }
     }
 
@@ -97,6 +110,7 @@ HTML = """<!DOCTYPE html>
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
+      setSpeaking(false);
     }
 
     async function sendFeedback(liked) {
@@ -112,8 +126,12 @@ HTML = """<!DOCTYPE html>
             liked: liked
           })
         });
-        const btn = document.getElementById(liked ? 'likeBtn' : 'dislikeBtn');
-        if (btn) btn.style.opacity = '0.5';
+        const likeBtn = document.getElementById('likeBtn');
+        const dislikeBtn = document.getElementById('dislikeBtn');
+        if (likeBtn) { likeBtn.disabled = true; likeBtn.style.opacity = '0.5'; }
+        if (dislikeBtn) { dislikeBtn.disabled = true; dislikeBtn.style.opacity = '0.5'; }
+        const votedBtn = document.getElementById(liked ? 'likeBtn' : 'dislikeBtn');
+        if (votedBtn) votedBtn.style.opacity = '1';
       } catch (e) {}
     }
 
@@ -161,16 +179,14 @@ HTML = """<!DOCTYPE html>
             // Add action buttons after generation
             responseEl.insertAdjacentHTML('afterend', `
               <div class="actions" style="margin-top:1rem; display:flex; gap:0.5rem; flex-wrap:wrap;">
-                <button id="likeBtn" class="action-btn" title="Like & save for training">👍 Like</button>
-                <button id="dislikeBtn" class="action-btn" title="Dislike & save for training">👎 Dislike</button>
-                <button id="speakBtn" class="action-btn" title="Speak">🔊 Speak</button>
-                <button id="stopBtn" class="action-btn" title="Stop speaking">⏹ Stop</button>
-                <button id="remixBtn" class="action-btn" title="Use as new input">🔁 Remix</button>
+                <button id="likeBtn" class="action-btn" title="Like & save for training">Like</button>
+                <button id="dislikeBtn" class="action-btn" title="Dislike & save for training">Dislike</button>
+                <button id="speakBtn" class="action-btn" title="Speak">Speak</button>
+                <button id="remixBtn" class="action-btn" title="Use as new input">Remix</button>
               </div>`);
             document.getElementById('likeBtn').onclick = () => sendFeedback(true);
             document.getElementById('dislikeBtn').onclick = () => sendFeedback(false);
             document.getElementById('speakBtn').onclick = () => speak(fullText);
-            document.getElementById('stopBtn').onclick = stopSpeak;
             document.getElementById('remixBtn').onclick = () => { input.value = fullText; generate(); };
           }
         }
