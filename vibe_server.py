@@ -141,6 +141,7 @@ HTML = """<!DOCTYPE html>
       } finally {
         sendBtn.disabled = false;
         sendBtn.textContent = 'generate';
+        input.value = '';
       }
     }
 
