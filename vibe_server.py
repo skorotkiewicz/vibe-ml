@@ -106,12 +106,13 @@ HTML = """<!DOCTYPE html>
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
+        let receivedAny = false;
 
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\\\\n');
+          const lines = buffer.split('\\n');
           buffer = lines.pop() || '';
 
           for (const line of lines) {
@@ -122,12 +123,17 @@ HTML = """<!DOCTYPE html>
                 const chunk = JSON.parse(data);
                 const token = chunk.choices?.[0]?.delta?.content;
                 if (token) {
+                  receivedAny = true;
                   output.textContent += token;
                   output.scrollTop = output.scrollHeight;
                 }
               } catch (e) {}
             }
           }
+        }
+        if (!receivedAny) {
+          output.textContent = '(no tokens received)';
+          output.classList.add('empty');
         }
       } catch (err) {
         output.textContent = 'error: ' + err.message;
