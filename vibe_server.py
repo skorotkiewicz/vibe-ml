@@ -388,6 +388,81 @@ async def health():
     return {"status": "ok", "model_loaded": model is not None}
 
 
+@app.post("/v1/vibe")
+async def vibe(req: ChatCompletionRequest):
+    """Simple vibe endpoint: returns mood, text, tokens."""
+    if model is None or tokenizer is None:
+        raise HTTPException(status_code=503, detail="Model not loaded")
+
+    try:
+        prompt = build_prompt(req.messages)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+
+    # Extract mood from prompt building
+    from vibe_data import detect_mood
+    user_msgs = [m for m in req.messages if m.role == "user"]
+    mash = user_msgs[-1].content if user_msgs else ""
+    mood = detect_mood(mash)
+
+    gen_kwargs = dict(
+        max_new_tokens=req.max_tokens,
+        do_sample=True,
+        temperature=req.temperature,
+        top_p=req.top_p,
+        repetition_penalty=req.repetition_penalty,
+        pad_token_id=tokenizer.pad_token_id or tokenizer.eos_token_id,
+        eos_token_id=tokenizer.eos_token_id,
+    )
+
+    with torch.no_grad():
+        outputs = model.generate(**inputs, **gen_kwargs)
+
+    generated = outputs[0][inputs["input_ids"].shape[1]:]
+    text = tokenizer.decode(generated, skip_special_tokens=True).strip()
+
+    prompt_tokens = inputs["input_ids"].shape[1]
+    completion_tokens = len(generated)
+
+    return {
+        "mood": mood,
+        "text": text,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "total_tokens": prompt_tokens + completion_tokens,
+    }
+
+
+@app.post("/v1/feedback")
+async def feedback(data: dict):
+    """Save liked/disliked generation for active learning."""
+    from pathlib import Path
+    import json
+    from datetime import datetime
+
+    mash = data.get("mash")
+    text = data.get("text")
+    mood = data.get("mood")
+    liked = data.get("liked")
+    if not mash or not text or mood is None or liked is None:
+        raise HTTPException(status_code=400, detail="mash, text, mood, liked required")
+
+    Path("vibe_feedback").mkdir(exist_ok=True)
+    fname = Path("vibe_feedback") / f"feedback_{datetime.now().strftime('%Y%m%d')}.jsonl"
+    with open(fname, "a", encoding="utf-8") as f:
+        f.write(json.dumps({
+            "mash": mash,
+            "text": text,
+            "mood": mood,
+            "liked": liked,
+            "timestamp": datetime.now().isoformat(),
+        }, ensure_ascii=False) + "\n")
+
+    return {"status": "saved", "file": str(fname)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", default="Qwen/Qwen3.5-0.8B", help="Base model path or HF ID")
