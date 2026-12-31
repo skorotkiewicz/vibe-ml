@@ -12,6 +12,7 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 import uvicorn
 
@@ -20,6 +21,133 @@ from transformers import AutoTokenizer, AutoModelForCausalLM
 from peft import PeftModel
 
 app = FastAPI(title="vibe-ml API", version="1.0.0")
+
+# Simple web UI at root
+HTML = """<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>vibe-ml</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 0 auto; padding: 2rem 1rem; background: #0d0d0d; color: #e0e0e0; line-height: 1.6; }
+    h1 { font-weight: 300; letter-spacing: 0.1em; text-transform: lowercase; margin-bottom: 0.5rem; }
+    .subtitle { color: #666; margin-bottom: 2rem; font-size: 0.9rem; }
+    .input-wrap { position: relative; margin-bottom: 1rem; }
+    textarea { width: 100%; min-height: 100px; padding: 1rem; background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: #e0e0e0; font-family: inherit; font-size: 1rem; resize: vertical; outline: none; }
+    textarea:focus { border-color: #444; }
+    .controls { display: flex; gap: 1rem; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; }
+    label { font-size: 0.85rem; color: #888; }
+    input[type=range] { flex: 1; min-width: 120px; }
+    button { padding: 0.75rem 1.5rem; background: #222; border: 1px solid #333; border-radius: 6px; color: #e0e0e0; font-family: inherit; font-size: 1rem; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+    button:hover { background: #2a2a2a; border-color: #444; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .output { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; padding: 1.5rem; min-height: 120px; white-space: pre-wrap; word-wrap: break-word; }
+    .output.empty { color: #555; font-style: italic; }
+    .mood-badge { display: inline-block; padding: 0.2rem 0.6rem; background: #222; border: 1px solid #333; border-radius: 999px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 1rem; }
+    .streaming .output { border-color: #444; }
+    .footer { margin-top: 2rem; text-align: center; color: #444; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <h1>vibe-ml</h1>
+  <p class="subtitle">type anything. press enter. see what comes back.</p>
+
+  <div class="input-wrap">
+    <textarea id="input" placeholder="mash the keyboard..."></textarea>
+  </div>
+
+  <div class="controls">
+    <label>temperature <span id="tempVal">0.9</span></label>
+    <input type="range" id="temp" min="0.1" max="2.0" step="0.1" value="0.9">
+    <button id="send">generate</button>
+  </div>
+
+  <div id="mood" class="mood-badge" style="display:none;"></div>
+  <div id="output" class="output empty">&mdash; waiting for input &mdash;</div>
+
+  <p class="footer">vibe-ml &middot; <a href="/v1/models" style="color:#666;">/v1/models</a> &middot; <a href="/health" style="color:#666;">/health</a></p>
+
+  <script>
+    const input = document.getElementById('input');
+    const output = document.getElementById('output');
+    const moodEl = document.getElementById('mood');
+    const sendBtn = document.getElementById('send');
+    const tempSlider = document.getElementById('temp');
+    const tempVal = document.getElementById('tempVal');
+
+    tempSlider.oninput = () => tempVal.textContent = tempSlider.value;
+
+    async function generate() {
+      const text = input.value.trim();
+      if (!text) return;
+
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'generating...';
+      output.classList.remove('empty');
+      output.textContent = '';
+      moodEl.style.display = 'none';
+
+      try {
+        const res = await fetch('/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: 'vibe-lora',
+            messages: [{ role: 'user', content: text }],
+            temperature: parseFloat(tempSlider.value),
+            stream: true
+          })
+        });
+
+        if (!res.ok) throw new Error(await res.text());
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              const data = line.slice(6).trim();
+              if (data === '[DONE]') continue;
+              try {
+                const chunk = JSON.parse(data);
+                const token = chunk.choices?.[0]?.delta?.content;
+                if (token) {
+                  output.textContent += token;
+                  output.scrollTop = output.scrollHeight;
+                }
+              } catch (e) {}
+            }
+          }
+        }
+      } catch (err) {
+        output.textContent = 'error: ' + err.message;
+        output.classList.add('empty');
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'generate';
+      }
+    }
+
+    sendBtn.onclick = generate;
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        generate();
+      }
+    });
+  </script>
+</body>
+</html>"""
 
 app.add_middleware(
     CORSMiddleware,
@@ -139,6 +267,11 @@ def build_prompt(messages: list[Message], mood: Optional[str] = None) -> str:
         msgs[0] = {"role": "system", "content": system_prompt}
 
     return render_chat(tokenizer, msgs, add_generation_prompt=True)
+
+
+@app.get("/", response_class=HTMLResponse)
+async def root():
+    return HTML
 
 
 @app.post("/v1/chat/completions")
